@@ -1,0 +1,95 @@
+# 
+
+# diff all
+
+# version
+# Betaflight / STM32F405 (S405) 4.5.3 Jul 23 2026 / 01:14:25 (norevision) MSP API: 1.46
+# config rev: 92c695a
+
+# start the command batch
+batch start
+
+# reset configuration to default settings
+defaults nosave
+
+board_name OMNIBUSF4SD
+manufacturer_id AIRB
+mcu_id 0036003b3235511230373430
+signature 
+
+# name: F450-drone
+
+# feature
+feature RANGEFINDER
+feature LED_STRIP
+feature OSD
+
+# serial
+serial 5 64 115200 57600 0 115200
+
+# aux
+aux 0 0 0 1500 2100 0 0
+aux 1 1 1 1500 2100 0 0
+
+# master
+set gyro_lpf1_static_hz = 90
+set gyro_lpf2_static_hz = 180
+set gyro_lpf1_dyn_min_hz = 0
+set acc_calibration = -22,-40,-30,1
+set blackbox_sample_rate = 1/1
+set motor_pwm_protocol = PWM
+set motor_output_reordering = 1,2,0,3,4,5,6,7
+set simplified_gyro_filter = OFF
+set osd_canvas_height = 13
+set craft_name = F450-drone
+set pilot_name = k1mch1
+
+profile 0
+
+# profile 0
+set dterm_lpf1_dyn_min_hz = 0
+set dterm_lpf1_static_hz = 90
+set p_pitch = 30
+set i_pitch = 35
+set d_pitch = 12
+set f_pitch = 0
+set p_roll = 28
+set i_roll = 32
+set d_roll = 10
+set f_roll = 0
+set p_yaw = 30
+set i_yaw = 35
+set f_yaw = 0
+set angle_p_gain = 18
+set angle_feedforward = 5
+set d_min_roll = 7
+set d_min_pitch = 7
+set simplified_pids_mode = OFF
+set simplified_master_multiplier = 80
+set simplified_dmax_gain = 80
+set simplified_feedforward_gain = 60
+set simplified_dterm_filter = OFF
+
+profile 1
+
+profile 2
+
+profile 3
+
+# restore original profile selection
+profile 1
+
+rateprofile 0
+
+rateprofile 1
+
+rateprofile 2
+
+rateprofile 3
+
+# restore original rateprofile selection
+rateprofile 0
+
+# save configuration
+save
+# 
