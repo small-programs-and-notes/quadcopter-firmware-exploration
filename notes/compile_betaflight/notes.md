@@ -595,6 +595,239 @@ resource ADC_CURR 1 B01
 resource ADC_EXT 1 A05
 ```
 
-Notice that `I2C_SCL` is `PB8`, and `I2C_SDA` is `PB9`
+Notice that `I2C_SCL` is `PB8`, and `I2C_SDA` is `PB9`.
+
+However, there are acutally conflicts, because motor 5 and 6 requires those pins
 
 However, right now, it doesn't seem to be working, so we'll need to see what's wrong later.
+
+And to erase the flash, do:
+
+```
+stm32flash -o /dev/ttyUSB0
+```
+
+# CUSTOMF1V1
+
+So let's just note down what is working:
+
+- compiling the NAZE target and flashing it works.
+- compiling `CUSTOMF1V1` which just changes i2c from I2C2 to I2C1 doesn't seem to work
+
+Ok so I think i found the reason why the NAZE32 board uses I2C2, and that's because we used up all of our timer pins. In total, we have 16 timer pins, and essentially, 2 of them is used up because it's one of the TX1 and RX1 pins, and in total, we have 14 usable pins, 8 of them is reserved for old-school RC PWM signals for the receiver, and the other 6 is for motor control.
+
+This can be found in `target.h`
+
+```c
+const timerHardware_t timerHardware[USABLE_TIMER_CHANNEL_COUNT] = {
+    DEF_TIM(TIM2, CH1, PA0,  TIM_USE_PPM | TIM_USE_PWM, 0), // PWM1 - RC1
+    DEF_TIM(TIM2, CH2, PA1,  TIM_USE_PWM,               0), // PWM2 - RC2
+    DEF_TIM(TIM2, CH3, PA2,  TIM_USE_PWM,               0), // PWM3 - RC3
+    DEF_TIM(TIM2, CH4, PA3,  TIM_USE_PWM,               0), // PWM4 - RC4
+    DEF_TIM(TIM3, CH1, PA6,  TIM_USE_PWM | TIM_USE_LED, 0), // PWM5 - RC5
+    DEF_TIM(TIM3, CH2, PA7,  TIM_USE_PWM,               0), // PWM6 - RC6
+    DEF_TIM(TIM3, CH3, PB0,  TIM_USE_PWM,               0), // PWM7 - RC7
+    DEF_TIM(TIM3, CH4, PB1,  TIM_USE_PWM,               0), // PWM8 - RC8
+    DEF_TIM(TIM1, CH1, PA8,  TIM_USE_MOTOR,             1), // PWM9 - OUT1
+    DEF_TIM(TIM1, CH4, PA11, TIM_USE_MOTOR,             1), // PWM10 - OUT2
+    DEF_TIM(TIM4, CH1, PB6,  TIM_USE_MOTOR,             1), // PWM11 - OUT3
+    DEF_TIM(TIM4, CH2, PB7,  TIM_USE_MOTOR,             1), // PWM12 - OUT4
+    DEF_TIM(TIM4, CH3, PB8,  TIM_USE_MOTOR,             1), // PWM13 - OUT5
+    DEF_TIM(TIM4, CH4, PB9,  TIM_USE_MOTOR,             1)  // PWM14 - OUT6
+};
+```
+
+I think it's best to just get rid of PWM 1 to PWM 8, so that we free up some more pins.
+
+Now, I think it makes sense to just get rid of the old school PWM control, so get rid of those 8. But instead of acutally getting rid of all of them, we should actually reconfigure some of them.
+
+Essentially, we want to free up `PB8` and `PB9` for I2C1, and then use the rest of timer 2 for motors, so that we actually get 8 motor outputs.
+
+So first of all, we'll edit some stuff inside of `target.h`
+
+```
+//#define DEFAULT_RX_FEATURE      FEATURE_RX_PPM
+```
+
+We'll comment this out. 
+
+Ok we'll try to compile it and see what happens
+
+```
+resource BEEPER 1 A12
+resource MOTOR 1 A00
+resource MOTOR 2 A01
+resource MOTOR 3 A02
+resource MOTOR 4 A03
+resource MOTOR 5 A06
+resource MOTOR 6 A07
+resource MOTOR 7 B00
+resource MOTOR 8 B01
+resource PWM 1 D08
+resource PWM 2 A10
+resource PWM 3 D09
+resource PWM 4 @02
+resource PWM 5 F08
+resource PWM 7 F00
+resource PWM 8 H10
+resource SERIAL_TX 1 A09
+resource SERIAL_TX 2 A02
+resource SERIAL_TX 3 B10
+resource SERIAL_RX 1 A10
+resource SERIAL_RX 2 A03
+resource SERIAL_RX 3 B11
+resource INVERTER 2 B02
+resource I2C_SCL 1 B08
+resource I2C_SDA 1 B09
+resource LED 1 B03
+resource LED 2 B04
+resource SPI_SCK 2 B13
+resource SPI_MISO 2 B14
+resource SPI_MOSI 2 B15
+resource ADC_BATT 1 A04
+resource ADC_RSSI 1 A01
+resource ADC_CURR 1 B01
+resource ADC_EXT 1 A05
+```
+
+Still the same... the PWM stuff is still being defined, although, this time, using some really werid pins.
+
+Also, the I2C on I2C1 still isn't working.
+
+Alright, let's restart on the version 2. For now, we will just remove motor 5 and 6 ouput and see what happens. We will make one change at a time and see what results from it.
+
+# CUSTOMF1V2
+
+Ok, version 2 failed, and all we did was map I2C2 to I2C1, while removing the conflict which was because of motor 5 and 6. Here's what we got:
+
+
+```
+# resource
+resource BEEPER 1 A12
+resource MOTOR 1 A08
+resource MOTOR 2 A11
+resource MOTOR 3 B06
+resource MOTOR 4 B07
+resource PPM 1 A00
+resource PWM 1 A00
+resource PWM 2 A01
+resource PWM 3 A02
+resource PWM 4 A03
+resource PWM 5 A06
+resource PWM 6 A07
+resource PWM 7 B00
+resource PWM 8 B01
+resource LED_STRIP 1 A06
+resource SERIAL_TX 1 A09
+resource SERIAL_TX 2 A02
+resource SERIAL_TX 11 A07
+resource SERIAL_TX 12 B01
+resource SERIAL_RX 1 A10
+resource SERIAL_RX 2 A03
+resource SERIAL_RX 11 A06
+resource SERIAL_RX 12 B00
+resource INVERTER 2 B02
+resource I2C_SCL 1 B08
+resource I2C_SDA 1 B09
+resource LED 1 B03
+resource LED 2 B04
+resource SPI_SCK 2 B13
+resource SPI_MISO 2 B14
+resource SPI_MOSI 2 B15
+resource ADC_BATT 1 A04
+resource ADC_RSSI 1 A01
+resource ADC_CURR 1 B01
+resource ADC_EXT 1 A05
+```
+
+And yet connecting our sensors to I2C1 still doesn't seem to work. Rather than deal with the hassle of changing more than `target.h`, `target.c` and `target.mk` (which would be kinda bad design anyway), we'll just continue using I2C2, and then try to find a way to log data using an external flash chip.
+
+Ok I give up on trying to remap stuff. We'll just accept that we won't be able to remap the I2C pins sadly.
+
+We'll now try to hook up the SPI flash chip now to do some blackbox logging.
+
+So in resources, we see that:
+
+```
+resource SPI_SCK 2 B13
+resource SPI_MISO 2 B14
+resource SPI_MOSI 2 B15
+```
+
+but we still need chip select.
+
+luckily, we do have:
+
+```c
+#define NAZE_SPI_INSTANCE       SPI2
+#define NAZE_SPI_CS_PIN         PB12
+
+// We either have this 16mbit flash chip on SPI or the MPU6500 acc/gyro depending on board revision:
+#define M25P16_CS_PIN           NAZE_SPI_CS_PIN
+#define M25P16_SPI_INSTANCE     NAZE_SPI_INSTANCE
+
+#define MPU6500_CS_PIN          NAZE_SPI_CS_PIN
+#define MPU6500_SPI_INSTANCE    NAZE_SPI_INSTANCE
+
+#define USE_FLASHFS
+#define USE_FLASH_M25P16
+```
+
+in `target.h`
+
+So let's hook it up.
+
+Not working.
+
+# CUSTOMF1V3
+
+So for this one, we'll start from scratch, but the only thing we'll change this time is that we need to change some stuff in `hardware_revision.c`, that is, we want it to accept our ID
+
+```
+#define M25P16_INSTRUCTION_RDID 0x9F
+#define FLASH_M25P16_ID (0x202015)
+#define FLASH_W25Q64_ID (0xEF4017)
+
+static IO_t nazeSpiCsPin = IO_NONE;
+
+uint8_t detectSpiDevice(void)
+{
+#ifdef NAZE_SPI_CS_PIN
+    nazeSpiCsPin = IOGetByTag(IO_TAG(NAZE_SPI_CS_PIN));
+#endif
+
+    const uint8_t out[] = { M25P16_INSTRUCTION_RDID, 0, 0, 0 };
+    uint8_t in[4];
+    uint32_t flash_id;
+
+    // try autodetect flash chip
+    delay(50); // short delay required after initialisation of SPI device instance.
+    ENABLE_SPI_CS;
+    spiTransfer(NAZE_SPI_INSTANCE, out, in, sizeof(out));
+    DISABLE_SPI_CS;
+
+    flash_id = in[1] << 16 | in[2] << 8 | in[3];
+    if (flash_id == FLASH_M25P16_ID || flash_id == FLASH_W25Q64_ID)
+        return SPI_DEVICE_FLASH;
+
+    // try autodetect MPU
+    delay(50);
+    ENABLE_SPI_CS;
+    spiTransferByte(NAZE_SPI_INSTANCE, MPU_RA_WHO_AM_I | MPU6500_BIT_RESET);
+    in[0] = spiTransferByte(NAZE_SPI_INSTANCE, 0xff);
+    DISABLE_SPI_CS;
+
+    if (in[0] == MPU6500_WHO_AM_I_CONST)
+        return SPI_DEVICE_MPU;
+
+    return SPI_DEVICE_NONE;
+}
+```
+
+This is because, we are using the 64 bit SPI chip which has a different ID. We'll try to see whether this is blocking what we're actually trying to do.
+
+# CUSTOMF1V4
+
+in version 4, we force it to return `SPI_DEVICE_SPI` and see what happens
+
+Still nothing.
