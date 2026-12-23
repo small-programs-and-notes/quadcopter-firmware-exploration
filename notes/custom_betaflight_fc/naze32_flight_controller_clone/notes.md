@@ -87,3 +87,9 @@ For VBAT:
 So use `PA4` for battery voltage
 
 To configure betaflight, we will need an older version of betaflight-configurator, namely, version `10.6.0` which can be found [here](https://github.com/betaflight/betaflight-app/releases/tag/10.6.0)
+
+We can also flash manually using `stm32flash`
+
+```
+stm32flash -w firmware.bin -v -g 0x08000000 /dev/ttyUSB0
+```

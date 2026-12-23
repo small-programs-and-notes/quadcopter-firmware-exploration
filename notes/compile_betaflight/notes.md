@@ -352,3 +352,249 @@ This means that we automatically get:
 - clock initialisation
 
 So basically, when it comes to easily compiling for a custom board, it would be best if the board is already included within one of the supported "platforms". So essentially, the cheapest option is to use an `f411` board. We can also use the `f1` chips, as long as it's 128KiB of flash.
+
+Let's now get started with how one would be able to compile a custom flight controller board.
+
+So let's start simple and because we can't easily compile to an `f401` chip because it doesn't directly belong to one of the "platforms" betaflight already implemented, we will use a typical `f1` chip with 128KiB of flash.
+
+So let's start with the `target.mk` file because it's at the level of the build system, which performs some logic like "what files should I include to compile for this particular target?". This probably also directly influences the flash size.
+
+```
+F1_TARGETS  += $(TARGET)
+FEATURES    = ONBOARDFLASH
+
+TARGET_SRC = \
+            drivers/accgyro/accgyro_adxl345.c \
+            drivers/accgyro/accgyro_bma280.c \
+            drivers/accgyro/accgyro_l3g4200d.c \
+            drivers/accgyro/accgyro_mma845x.c \
+            drivers/accgyro/accgyro_mpu.c \
+            drivers/accgyro/accgyro_mpu3050.c \
+            drivers/accgyro/accgyro_mpu6050.c \
+            drivers/accgyro/accgyro_mpu6500.c \
+            drivers/accgyro/accgyro_spi_mpu6500.c \
+            drivers/barometer/barometer_bmp085.c \
+            drivers/barometer/barometer_bmp280.c \
+            drivers/barometer/barometer_ms5611.c \
+            drivers/compass/compass_hmc5883l.c
+```
+
+Right now, this is what we have.
+
+Also, notice that I think we can make a completely custom target, like `make TARGET=CUSTOMF1` if we just copy that directory and rename as `CUSTOMF1`, it should still work.
+
+Yeah it still seems to work.
+
+```
+./tools/gcc-arm-none-eabi-6-2017-q2-update/bin/arm-none-eabi-size ./obj/main/betaflight_CUSTOMF1.elf
+   text    data     bss     dec     hex filename
+ 127366    1536   17056  145958   23a26 ./obj/main/betaflight_CUSTOMF1.elf
+```
+
+So now we can begin editing which stuff we want to include, which I2C is our main I2C, etc.
+
+First of all, maybe we can remove some of the drivers we are not actually using, such as the barometers, the magnetometer, and stuff like the MPU3050, adxl345, etc.
+
+However, if I want to sucessfully compile it, I would probably need to remove some `#define` inside of both `target.h` and `target.c`.
+
+Yeah I assume we have to remove some of this in `target.h`:
+
+```
+#define GYRO
+#define USE_GYRO_MPU3050
+#define USE_GYRO_MPU6050
+#define USE_GYRO_MPU6500
+#define USE_GYRO_SPI_MPU6500
+
+#define GYRO_MPU3050_ALIGN      CW0_DEG
+#define GYRO_MPU6050_ALIGN      CW0_DEG
+#define GYRO_MPU6500_ALIGN      CW0_DEG
+
+#define ACC
+#define USE_ACC_ADXL345
+#define USE_ACC_BMA280
+#define USE_ACC_MMA8452
+#define USE_ACC_MPU6050
+#define USE_ACC_MPU6500
+#define USE_ACC_SPI_MPU6500
+
+#define ACC_ADXL345_ALIGN       CW270_DEG
+#define ACC_MPU6050_ALIGN       CW0_DEG
+#define ACC_MMA8452_ALIGN       CW90_DEG
+#define ACC_BMA280_ALIGN        CW0_DEG
+#define ACC_MPU6500_ALIGN       CW0_DEG
+
+#define BARO
+#define USE_BARO_MS5611 // needed for Flip32 board
+#define USE_BARO_BMP280
+
+```
+
+We also want to remove soft serial and change the main I2C to I2C1 on pin `PB8` for SCL and pin `PB9` for SDA.
+
+This should then free up pin PB11 and pin PB10 which can then be used for UART3. And then we would still have another UART1, which can be used for logging or something.
+
+Let me try to trace up the definitions, especially for the I2C stuff.
+
+Inside of `bus_i2c_stm32f10x.c`, I see something like this:
+
+```
+const i2cHardware_t i2cHardware[I2CDEV_COUNT] = {
+#ifdef USE_I2C_DEVICE_1
+    {
+        .device = I2CDEV_1,
+        .reg = I2C1,
+        .sclPins = { DEFIO_TAG_E(PB6), DEFIO_TAG_E(PB8) },
+        .sdaPins = { DEFIO_TAG_E(PB7), DEFIO_TAG_E(PB9) },
+        .rcc = RCC_APB1(I2C1),
+        .ev_irq = I2C1_EV_IRQn,
+        .er_irq = I2C1_ER_IRQn,
+    },
+#endif
+#ifdef USE_I2C_DEVICE_2
+    {
+        .device = I2CDEV_2,
+        .reg = I2C2,
+        .sclPins = { DEFIO_TAG_E(PB10), DEFIO_TAG_E(PF1) },
+        .sdaPins = { DEFIO_TAG_E(PB11), DEFIO_TAG_E(PF0) },
+        .rcc = RCC_APB1(I2C2),
+        .ev_irq = I2C2_EV_IRQn,
+        .er_irq = I2C2_ER_IRQn,
+    },
+#endif
+#ifdef USE_I2C_DEVICE_3
+    {
+        .device = I2CDEV_3,
+        .reg = I2C3,
+        .sclPins = { DEFIO_TAG_E(PA8) },
+        .sdaPins = { DEFIO_TAG_E(PC9) },
+        .rcc = RCC_APB1(I2C3),
+        .ev_irq = I2C3_EV_IRQn,
+        .er_irq = I2C3_ER_IRQn,
+    },
+#endif
+};
+```
+
+So I this `I2CDEV_1`, etc is defined somewhere earlier I think. Yet we still have to specify where the SDA and SCL pins are... Strange...
+
+However, inside of `bus_i2c_config.c` I see:
+
+```
+#ifdef STM32F1
+#ifndef I2C1_SCL
+#define I2C1_SCL PB8
+#endif
+#ifndef I2C1_SDA
+#define I2C1_SDA PB9
+#endif
+#ifndef I2C2_SCL
+#define I2C2_SCL PB10
+#endif
+#ifndef I2C2_SDA
+#define I2C2_SDA PB11
+#endif
+#endif // STM32F1
+```
+
+So we defined it here as well...
+
+Yeah, I think this `I2CDEV_1` that gets referenced later is defined in `bus_i2c.h`.
+
+```
+typedef enum I2CDevice {
+    I2CINVALID = -1,
+    I2CDEV_1   = 0,
+    I2CDEV_2,
+    I2CDEV_3,
+    I2CDEV_4,
+} I2CDevice;
+
+#if defined(STM32F1) || defined(STM32F3)
+#define I2CDEV_COUNT 2
+#elif defined(STM32F4)
+#define I2CDEV_COUNT 3
+#elif defined(STM32F7)
+#define I2CDEV_COUNT 4
+#else
+#define I2CDEV_COUNT 4
+#endif
+```
+
+And stuff like `I2CDEV_1` is just an enum to 1, etc.
+
+So essentially, when configuring inside of `target.h`, we see references to `USE_I2C` and stuff.
+
+```
+#define USE_I2C
+#define USE_I2C_DEVICE_2
+#define I2C_DEVICE              (I2CDEV_2)
+
+// #define SOFT_I2C // enable to test software i2c
+// #define SOFT_I2C_PB1011 // If SOFT_I2C is enabled above, need to define pinout as well (I2C1 = PB67, I2C2 = PB1011)
+// #define SOFT_I2C_PB67
+```
+
+So `I2CDEV_2` is defined inside of `bus_i2c.h`, meanwhile, `USE_I2C_DEVICE_2` has consequences in `bus_i2c_stm32f10x.c`. Inside of that file in particular, we see what it means to be an I2C device, that is, which pins are SDA, which pins are SCL, etc.
+
+As such, I think if we want to use I2C 1 instead, I would just use:
+
+```
+#define USE_I2C
+#define USE_I2C_DEVICE_1
+#define I2C_DEVICE              (I2CDEV_1)
+```
+
+and we should now use `PB8` and `PB9` for our I2C.
+
+So this actually seems to compile fine, although we would have to verify it by flashing it to a flight controller.
+
+```
+stm32flash -w firmware.bin -v -g 0x08000000 /dev/ttyUSB0
+```
+
+Now when we check:
+
+```
+resource BEEPER 1 A12
+resource MOTOR 1 A08
+resource MOTOR 2 A11
+resource MOTOR 3 B06
+resource MOTOR 4 B07
+resource MOTOR 5 B08
+resource MOTOR 6 B09
+resource PPM 1 A00
+resource PWM 1 A00
+resource PWM 2 A01
+resource PWM 3 A02
+resource PWM 4 A03
+resource PWM 5 A06
+resource PWM 6 A07
+resource PWM 7 B00
+resource PWM 8 B01
+resource LED_STRIP 1 A06
+resource SERIAL_TX 1 A09
+resource SERIAL_TX 2 A02
+resource SERIAL_TX 11 A07
+resource SERIAL_TX 12 B01
+resource SERIAL_RX 1 A10
+resource SERIAL_RX 2 A03
+resource SERIAL_RX 11 A06
+resource SERIAL_RX 12 B00
+resource INVERTER 2 B02
+resource I2C_SCL 1 B08
+resource I2C_SDA 1 B09
+resource LED 1 B03
+resource LED 2 B04
+resource SPI_SCK 2 B13
+resource SPI_MISO 2 B14
+resource SPI_MOSI 2 B15
+resource ADC_BATT 1 A04
+resource ADC_RSSI 1 A01
+resource ADC_CURR 1 B01
+resource ADC_EXT 1 A05
+```
+
+Notice that `I2C_SCL` is `PB8`, and `I2C_SDA` is `PB9`
+
+However, right now, it doesn't seem to be working, so we'll need to see what's wrong later.
